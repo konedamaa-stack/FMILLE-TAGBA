@@ -1,4 +1,4 @@
-// Contrôle en direct et instantané de l'unicité des numéros de téléphone
+﻿// Contrôle en direct et instantané de l'unicité des numéros de téléphone
 function checkPhoneLiveFeedback(inputEl, errorDivId, excludeId = null, siblingInputId = null) {
   if (!inputEl) return true;
   const errorEl = document.getElementById(errorDivId);
@@ -1627,6 +1627,7 @@ window.currentMonthsTrackingFilter = currentMonthsTrackingFilter;
 window.currentMonthsLateFilter = currentMonthsLateFilter;
 window.currentCotisSubTab = currentCotisSubTab;
 let currentSelectedRecapMonth = null;
+window.currentSelectedRecapMonth = null;
 let currentRecapMoisDetailMode = 'paid';
 window.currentRecapMoisDetailMode = 'paid';
 
@@ -1707,10 +1708,30 @@ function getMonthlyCotisationsBreakdown() {
     ensureMonth(`${monthNamesFr[mIdx]} ${y}`);
   }
 
+  const normalizeText = (s) => String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+  const canonicalizeMonthLabel = (raw) => {
+    const cleaned = String(raw || '').replace(/\s*\(\d+\s*mois.*?\)/i, '').trim();
+    if (!cleaned) return 'Non défini';
+    const norm = normalizeText(cleaned);
+    for (const mName of monthNamesFr) {
+      const mNorm = normalizeText(mName);
+      const regex = new RegExp(`^${mNorm}\\s+(\\d{4})$`, 'i');
+      const match = norm.match(regex);
+      if (match) {
+        return `${mName} ${match[1]}`;
+      }
+    }
+    return cleaned;
+  };
+
   // Traiter chaque cotisation
   regularCots.forEach(c => {
-    const p = (c.periode || '').trim();
-    const cleanMonth = p.replace(/\s*\(\d+\s*mois.*?\)/i, '').trim() || 'Non défini';
+    const cleanMonth = canonicalizeMonthLabel(c.periode);
     const mObj = ensureMonth(cleanMonth);
     mObj.totalMontant += Number(c.montant) || 0;
     mObj.versements.push(c);
@@ -1769,9 +1790,14 @@ function renderCotisationsRecapMois() {
   if (!tbody) return;
 
   if (!currentSelectedRecapMonth && breakdown.months.length > 0) {
+    const now = new Date();
+    const monthNamesFr = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
+    const currentCalMonth = `${monthNamesFr[now.getMonth()]} ${now.getFullYear()}`;
+    const hasCal = breakdown.months.find(m => m.monthName === currentCalMonth);
     const hasOct = breakdown.months.find(m => m.monthName.includes('Octobre'));
-    currentSelectedRecapMonth = hasOct ? hasOct.monthName : breakdown.months[0].monthName;
+    currentSelectedRecapMonth = hasCal ? hasCal.monthName : (hasOct ? hasOct.monthName : breakdown.months[0].monthName);
   }
+  window.currentSelectedRecapMonth = currentSelectedRecapMonth;
 
   if (summaryText) {
     summaryText.textContent = `${breakdown.months.length} mois répertoriés • Total : ${formatMoney(breakdown.totalCotisationsGlobal, breakdown.currency)}`;
@@ -1869,6 +1895,7 @@ function renderCotisationsRecapMois() {
 
 function selectRecapMonth(monthName) {
   currentSelectedRecapMonth = monthName;
+  window.currentSelectedRecapMonth = monthName;
   renderCotisationsRecapMois();
   const panel = document.getElementById('recapMoisDetailPanel');
   if (panel) {
@@ -1891,6 +1918,20 @@ function renderRecapMoisDetailTable() {
   const data = TAGBA_DB.get();
   const currentMonth = breakdown.months.find(m => m.monthName === currentSelectedRecapMonth) || breakdown.months[0];
   if (!currentMonth) return;
+
+  currentSelectedRecapMonth = currentMonth.monthName;
+  window.currentSelectedRecapMonth = currentMonth.monthName;
+
+  const btnPrintPaid = document.getElementById('btnPrintRecapMoisPaid');
+  const btnPrintLate = document.getElementById('btnPrintRecapMoisLate');
+  if (btnPrintPaid) {
+    btnPrintPaid.textContent = `✅ Imprimer À Jour (${currentMonth.monthName})`;
+    btnPrintPaid.title = `Imprimer les membres à jour pour ${currentMonth.monthName}`;
+  }
+  if (btnPrintLate) {
+    btnPrintLate.textContent = `⚠️ Imprimer Non À Jour (${currentMonth.monthName})`;
+    btnPrintLate.title = `Imprimer les membres en retard pour ${currentMonth.monthName}`;
+  }
 
   const titleEl = document.getElementById('recapMoisDetailTitle');
   const directSelectEl = document.getElementById('recapMoisDirectSelect');

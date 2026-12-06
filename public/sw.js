@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tagba-pwa-v66';
+const CACHE_NAME = 'tagba-pwa-v67';
 
 const LOCAL_ASSETS = [
   './',

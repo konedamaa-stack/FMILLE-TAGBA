@@ -754,15 +754,42 @@
     const cotisations = data.cotisations || [];
     const curr = data.config?.currency || 'FCFA';
 
-    const sortedCotis = [...cotisations].sort((a, b) => new Date(b.datePaiement || 0) - new Date(a.datePaiement || 0));
+    const selectMonth = document.getElementById('filterCotisRegistreMonthSelect')?.value || 'ALL';
+    const query = (document.getElementById('searchCotisRegistreInput')?.value || '').trim().toLowerCase();
+    const normStr = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+    let filteredCotis = [...cotisations];
+    if (selectMonth && selectMonth !== 'ALL') {
+      const targetNorm = normStr(selectMonth);
+      filteredCotis = filteredCotis.filter(c => normStr(c.periode || '').includes(targetNorm));
+    }
+    if (query) {
+      filteredCotis = filteredCotis.filter(c => {
+        const name = (c.memberName || '').toLowerCase();
+        const recu = (c.recuNum || '').toLowerCase();
+        const chef = (c.payeurChef || '').toLowerCase();
+        return name.includes(query) || recu.includes(query) || chef.includes(query);
+      });
+    }
+
+    const sortedCotis = filteredCotis.sort((a, b) => new Date(b.datePaiement || 0) - new Date(a.datePaiement || 0));
     const totalSomme = sortedCotis.reduce((s, c) => s + Number(c.montant || 0), 0);
 
+    const periodLabel = (selectMonth && selectMonth !== 'ALL') ? selectMonth : 'Tous les mois';
     const meta = [
+      { label: 'Période', value: periodLabel },
       { label: 'Nombre Total de Reçus', value: `${sortedCotis.length} reçus émis` },
-      { label: 'Total Général Encaissé', value: formatMoney(totalSomme, curr) }
+      { label: 'Total Encaissé', value: formatMoney(totalSomme, curr) }
     ];
 
-    const header = getOfficialPrintHeader('Journal Général des Reçus & Encaissements', 'Grand livre chronologique de tous les paiements enregistrés', meta);
+    const titleText = (selectMonth && selectMonth !== 'ALL')
+      ? `Journal des Reçus & Encaissements — ${selectMonth}`
+      : 'Journal Général des Reçus & Encaissements';
+    const subtitleText = (selectMonth && selectMonth !== 'ALL')
+      ? `Relevé filtré des encaissements pour la période : ${selectMonth}`
+      : 'Grand livre chronologique de tous les paiements enregistrés';
+
+    const header = getOfficialPrintHeader(titleText, subtitleText, meta);
 
     const rowsHtml = sortedCotis.map((c, idx) => {
       const cMemId = c.memberId || c.member_id;
@@ -826,7 +853,7 @@
       </div>
     `;
 
-    executeTagbaPrint(html, 'TAGBA_Journal_General_Recus');
+    executeTagbaPrint(html, (selectMonth && selectMonth !== 'ALL') ? `TAGBA_Journal_Recus_${selectMonth.replace(/\s+/g, '_')}` : 'TAGBA_Journal_General_Recus');
   }
 
   // ============================================================
@@ -2062,6 +2089,18 @@
   }
 
   // Sous-vues spécifiques
+  function resolveBreakdownMonth(breakdown, monthName) {
+    const selectEl = document.getElementById('recapMoisDirectSelect');
+    const targetMonth = monthName || window.currentSelectedRecapMonth || (selectEl && selectEl.value) || (breakdown.months[0]?.monthName);
+    if (!targetMonth) return breakdown.months[0] || null;
+    const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const targetNorm = norm(targetMonth);
+    return breakdown.months.find(item => item.monthName === targetMonth)
+      || breakdown.months.find(item => norm(item.monthName) === targetNorm)
+      || breakdown.months[0]
+      || null;
+  }
+
   function printSelectedMonthReport(monthName = null, mode = 'auto') {
     if (mode === 'late' || mode === 'retard' || (mode === 'auto' && window.currentRecapMoisDetailMode === 'late')) {
       printSelectedMonthLateReport(monthName);
@@ -2071,8 +2110,7 @@
     const fnBreakdown = window.getMonthlyCotisationsBreakdown || (typeof getMonthlyCotisationsBreakdown === 'function' ? getMonthlyCotisationsBreakdown : null);
     if (!fnBreakdown) return;
     const breakdown = fnBreakdown();
-    const targetMonth = monthName || window.currentSelectedRecapMonth || (breakdown.months[0]?.monthName);
-    const m = breakdown.months.find(item => item.monthName === targetMonth);
+    const m = resolveBreakdownMonth(breakdown, monthName);
     if (!m) {
       alert('Aucune donnée trouvée pour ce mois.');
       return;
@@ -2116,11 +2154,12 @@
       const fam = mem ? data.families.find(f => f.id === mem.familyId) : null;
       const memMatricule = mem ? mem.matricule : (c.matricule || '-');
       const memPhone = mem && mem.phone ? (mem.phone + (mem.phone2 ? ' / ' + mem.phone2 : '')) : (c.phone || '-');
+      const memDisplayName = mem ? mem.fullName : (c.memberName || '-');
       rowsHtml += `
         <tr>
           <td style="text-align: center; font-weight: bold;">${idx + 1}</td>
           <td style="font-weight: bold; color: #047857; text-align: center;">${c.recuNum || '-'}</td>
-          <td style="font-weight: 600;">${c.memberName || '-'}</td>
+          <td style="font-weight: 600;">${memDisplayName}</td>
           <td style="text-align: center; font-weight: bold; color: #047857;">${memMatricule}</td>
           <td style="text-align: center; color: #334155; font-size: 11px;">${memPhone}</td>
           <td>${fam ? fam.name : (c.payeurChef ? `Foyer ${c.payeurChef}` : '-')}</td>
@@ -2132,6 +2171,7 @@
     });
 
     const content = `
+      ${printDocStyle}
       <div style="font-family: Arial, sans-serif; padding: 20px; color: #111;">
         <div style="text-align: center; border-bottom: 2px solid #047857; padding-bottom: 15px; margin-bottom: 20px;">
           <h2 style="margin: 0; color: #047857; text-transform: uppercase;">ASSOCIATION MUTUELLE TAGBA</h2>
@@ -2207,8 +2247,7 @@
     const fnBreakdown = window.getMonthlyCotisationsBreakdown || (typeof getMonthlyCotisationsBreakdown === 'function' ? getMonthlyCotisationsBreakdown : null);
     if (!fnBreakdown) return;
     const breakdown = fnBreakdown();
-    const targetMonth = monthName || window.currentSelectedRecapMonth || (breakdown.months[0]?.monthName);
-    const m = breakdown.months.find(item => item.monthName === targetMonth);
+    const m = resolveBreakdownMonth(breakdown, monthName);
     if (!m) {
       alert('Aucune donnée trouvée pour ce mois.');
       return;
@@ -2242,6 +2281,7 @@
     const totalArriereMois = lateList.length * unitPrice;
 
     const content = `
+      ${printDocStyle}
       <div style="font-family: Arial, sans-serif; padding: 20px; color: #111;">
         <div style="text-align: center; border-bottom: 2px solid #b91c1c; padding-bottom: 15px; margin-bottom: 20px;">
           <h2 style="margin: 0; color: #047857; text-transform: uppercase;">ASSOCIATION MUTUELLE TAGBA</h2>
@@ -2334,6 +2374,7 @@
     });
 
     const content = `
+      ${printDocStyle}
       <div style="font-family: Arial, sans-serif; padding: 20px; color: #111;">
         <div style="text-align: center; border-bottom: 2px solid #047857; padding-bottom: 15px; margin-bottom: 20px;">
           <h2 style="margin: 0; color: #047857; text-transform: uppercase;">ASSOCIATION MUTUELLE TAGBA</h2>
