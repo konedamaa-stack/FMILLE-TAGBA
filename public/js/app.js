@@ -1,4 +1,4 @@
-﻿// Contrôle en direct et instantané de l'unicité des numéros de téléphone
+// Contrôle en direct et instantané de l'unicité des numéros de téléphone
 function checkPhoneLiveFeedback(inputEl, errorDivId, excludeId = null, siblingInputId = null) {
   if (!inputEl) return true;
   const errorEl = document.getElementById(errorDivId);
@@ -1520,12 +1520,25 @@ function quickAddMemberToFamily(familyId) {
 }
 
 // Modal Fiche Officielle du Foyer (Imprimable)
+function compareFrNames(a, b) {
+  return String(a || '').trim().localeCompare(String(b || '').trim(), 'fr', { sensitivity: 'base' });
+}
+
+function getCotisationMemberDisplayName(cot, members) {
+  if (!cot) return '';
+  const mId = cot.memberId || cot.member_id;
+  const mem = Array.isArray(members) ? members.find(m => m.id === mId) : null;
+  return (mem ? mem.fullName : cot.memberName) || '';
+}
+
 function openFamilySheetModal(familyId) {
   const data = TAGBA_DB.get();
   const fam = data.families.find(f => f.id === familyId);
   if (!fam) return;
 
-  const familyMembers = data.members.filter(m => m.familyId === familyId);
+  const familyMembers = data.members
+    .filter(m => m.familyId === familyId)
+    .sort((a, b) => compareFrNames(a.fullName, b.fullName));
   const memberIds = familyMembers.map(m => m.id);
   const totalCotise = data.cotisations
     .filter(c => memberIds.includes(c.memberId))
@@ -2157,6 +2170,15 @@ function filterCotisationsRegistreTable() {
     });
   }
 
+  list = [...list].sort((a, b) => {
+    const cmp = compareFrNames(
+      getCotisationMemberDisplayName(a, data.members),
+      getCotisationMemberDisplayName(b, data.members)
+    );
+    if (cmp !== 0) return cmp;
+    return new Date(b.datePaiement || 0) - new Date(a.datePaiement || 0);
+  });
+
   const totalFiltered = list.reduce((sum, c) => sum + (Number(c.montant) || 0), 0);
   if (summaryEl) {
     summaryEl.textContent = `${list.length} reçu(s) • Total : ${formatMoney(totalFiltered, data.config.currency)}`;
@@ -2621,7 +2643,15 @@ function renderCotisations() {
       </tr>
     `;
   } else {
-    tbody.innerHTML = data.cotisations.map(cot => `
+    const sortedCotisations = [...data.cotisations].sort((a, b) => {
+      const cmp = compareFrNames(
+        getCotisationMemberDisplayName(a, data.members),
+        getCotisationMemberDisplayName(b, data.members)
+      );
+      if (cmp !== 0) return cmp;
+      return new Date(b.datePaiement || 0) - new Date(a.datePaiement || 0);
+    });
+    tbody.innerHTML = sortedCotisations.map(cot => `
       <tr>
         <td><strong style="color: var(--emerald-400);">${cot.recuNum}</strong></td>
         <td>
@@ -3053,8 +3083,9 @@ function initModalAddMember(selectedFamilyId = null) {
     return;
   }
 
+  const sortedFamilies = [...families].sort((a, b) => compareFrNames(a.name, b.name));
   let html = `<option value="" disabled ${!selectedFamilyId ? 'selected' : ''}>-- Sélectionnez une famille de rattachement * --</option>`;
-  families.forEach(f => {
+  sortedFamilies.forEach(f => {
     const chef = f.chefDeFamille || f.chef_de_famille || 'Chef de famille';
     const isSel = selectedFamilyId && String(selectedFamilyId) === String(f.id);
     html += `<option value="${f.id}" ${isSel ? 'selected' : ''}>🏠 ${f.name} (Chef: ${chef})</option>`;
@@ -3226,6 +3257,8 @@ function populateSelectOptions() {
   // 1. Initialiser le sélecteur d'inscription de membre
   initModalAddMember();
 
+  const sortedFamilies = [...families].sort((a, b) => compareFrNames(a.name, b.name));
+
   // 2. Filtres de familles et cérémonies
   const otherFamSelects = ['memberFamilyFilter', 'cerFamilySelect'];
   otherFamSelects.forEach(selId => {
@@ -3233,7 +3266,7 @@ function populateSelectOptions() {
     if (!el) return;
     const isFilter = selId === 'memberFamilyFilter';
     el.innerHTML = isFilter ? '<option value="">Toutes les familles</option>' : '<option value="" disabled selected>-- Choisir une famille --</option>';
-    families.forEach(f => {
+    sortedFamilies.forEach(f => {
       const chef = f.chefDeFamille || f.chef_de_famille || 'Chef de famille';
       el.innerHTML += `<option value="${f.id}">🏠 ${f.name} (Chef: ${chef})</option>`;
     });
@@ -3243,7 +3276,8 @@ function populateSelectOptions() {
   const casMemberSelect = document.getElementById('casMemberSelect');
   if (casMemberSelect) {
     casMemberSelect.innerHTML = '';
-    data.members.forEach(m => {
+    const sortedMembers = [...(data.members || [])].sort((a, b) => compareFrNames(a.fullName, b.fullName));
+    sortedMembers.forEach(m => {
       casMemberSelect.innerHTML += `<option value="${m.id}">${m.fullName} (${m.matricule})</option>`;
     });
   }
@@ -6077,7 +6111,8 @@ function populateDonMemberSelect(membersList) {
     return;
   }
 
-  memberSelect.innerHTML = membersList.map(m => {
+  const sortedMembers = [...membersList].sort((a, b) => compareFrNames(a.fullName, b.fullName));
+  memberSelect.innerHTML = sortedMembers.map(m => {
     const fam = families.find(f => f.id === m.familyId);
     const chefName = fam ? fam.chefFamille : 'Inconnu';
     return `<option value="${m.id}">${m.fullName} (${m.matricule}) - Foyer de ${chefName}</option>`;
@@ -6899,6 +6934,8 @@ function renderCotisationsEventsTracking() {
         (m.phone || '').includes(query)
       );
     }
+
+    membersToDisplay = [...membersToDisplay].sort((a, b) => compareFrNames(a.fullName, b.fullName));
 
     if (membersToDisplay.length === 0) {
       tbody.innerHTML = `

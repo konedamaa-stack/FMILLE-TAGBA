@@ -772,7 +772,21 @@
       });
     }
 
-    const sortedCotis = filteredCotis.sort((a, b) => new Date(b.datePaiement || 0) - new Date(a.datePaiement || 0));
+    const getCotMemberName = (c) => {
+      const cMemId = c.memberId || c.member_id;
+      const mbr = (data.members || []).find(m =>
+        (cMemId && m.id === cMemId) ||
+        (c.matricule && m.matricule === c.matricule) ||
+        (c.memberName && m.fullName && m.fullName.trim().toLowerCase() === c.memberName.trim().toLowerCase())
+      );
+      return (mbr ? mbr.fullName : c.memberName) || '';
+    };
+
+    const sortedCotis = filteredCotis.sort((a, b) => {
+      const cmp = getCotMemberName(a).localeCompare(getCotMemberName(b), 'fr', { sensitivity: 'base' });
+      if (cmp !== 0) return cmp;
+      return new Date(b.datePaiement || 0) - new Date(a.datePaiement || 0);
+    });
     const totalSomme = sortedCotis.reduce((s, c) => s + Number(c.montant || 0), 0);
 
     const periodLabel = (selectMonth && selectMonth !== 'ALL') ? selectMonth : 'Tous les mois';
